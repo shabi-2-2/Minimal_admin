@@ -1,13 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CheckCircle2, Search, X } from "lucide-react";
+import { CheckCircle2, RefreshCw, Search, X } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/dashboard/data-table";
 import { EmptyState } from "@/components/dashboard/empty-state";
+import { SheetsErrorCard } from "@/components/dashboard/sheets-error-card";
+import { useSheetsEndpoint } from "@/components/dashboard/use-sheets-endpoint";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { CheckInRecord, CheckInStatus } from "@/lib/mock-data";
+import type {
+  CheckInRecord,
+  CheckInsResponseData,
+  CheckInStatus,
+} from "@/lib/google-sheets/types";
 
 const CHECK_IN_STATUS_CONFIG: Record<
   CheckInStatus,
@@ -27,12 +33,21 @@ const CHECK_IN_STATUS_CONFIG: Record<
   },
 };
 
-interface CheckInsViewProps {
-  records: readonly CheckInRecord[];
+function CheckInsSkeleton() {
+  return (
+    <div className="space-y-5" aria-busy="true" aria-label="Loading check-ins">
+      <div className="h-16 animate-pulse rounded-xl border border-border bg-card" />
+      <div className="h-64 animate-pulse rounded-xl border border-border bg-card" />
+    </div>
+  );
 }
 
-export function CheckInsView({ records }: CheckInsViewProps) {
+export function CheckInsView() {
   const [query, setQuery] = useState("");
+  const { data, error, isLoading, isRefreshing, reload } =
+    useSheetsEndpoint<CheckInsResponseData>("/api/check-ins");
+
+  const records = useMemo(() => data?.records ?? [], [data]);
 
   const filteredRecords = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -51,6 +66,23 @@ export function CheckInsView({ records }: CheckInsViewProps) {
     () => records.filter((record) => record.status === "checked_in").length,
     [records]
   );
+
+  if (isLoading && !data) {
+    return <CheckInsSkeleton />;
+  }
+
+  if (error || !data) {
+    return (
+      <SheetsErrorCard
+        title="Unable to load Event_Checkins"
+        message={
+          error ?? "Could not fetch check-in records from Google Sheets."
+        }
+        onRetry={reload}
+        isRetrying={isRefreshing}
+      />
+    );
+  }
 
   const columns: readonly DataTableColumn<CheckInRecord>[] = [
     {
@@ -129,8 +161,21 @@ export function CheckInsView({ records }: CheckInsViewProps) {
               Showing {filteredRecords.length} of {records.length}
             </span>
           ) : (
-            <span>Mock Phase 2 dataset</span>
+            <span>Source: {data.sheet.sheetName}</span>
           )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={reload}
+            disabled={isRefreshing}
+            className="gap-1.5"
+          >
+            <RefreshCw
+              className={isRefreshing ? "size-3.5 animate-spin" : "size-3.5"}
+            />
+            Refresh
+          </Button>
         </div>
       </div>
 
@@ -141,8 +186,20 @@ export function CheckInsView({ records }: CheckInsViewProps) {
         emptyState={
           <EmptyState
             icon={CheckCircle2}
-            title="No matching check-ins"
-            description="No check-in records match that name or URN. Try another query or clear the filter."
+            title={
+              hasQuery
+                ? "No matching check-ins"
+                : data.sheet.exists
+                  ? "No check-in records yet"
+                  : "Event_Checkins tab not created yet"
+            }
+            description={
+              hasQuery
+                ? "No check-in records match that name or URN. Try another query or clear the filter."
+                : data.sheet.exists
+                  ? "The Event_Checkins sheet currently has no check-in rows."
+                  : "Create or populate the Event_Checkins tab in Google Sheets when gate check-ins begin."
+            }
             action={
               hasQuery ? (
                 <Button

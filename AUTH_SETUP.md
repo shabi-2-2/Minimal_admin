@@ -18,16 +18,18 @@ Copy the output to `SESSION_SECRET` in `.env.local`.
 
 ## 2. Generate Bcrypt Password Hashes Locally
 
-Generate a separate bcrypt hash for each of the three administrator passwords using Node.js and the installed `bcryptjs` package (cost factor `12` recommended):
+Generate a separate bcrypt hash for each of the three administrator passwords using Node.js and the installed `bcryptjs` package (cost factor `12` recommended).
+
+Because Next.js expands `$VAR` expressions in `.env.local` (`dotenv-expand`), escape each `$` in the bcrypt hash as `\$` before pasting it into `.env.local`:
 
 ```bash
-node -e "const bcrypt = require('bcryptjs'); const pw = process.argv[1]; if (!pw) process.exit(1); console.log(bcrypt.hashSync(pw, 12));" "replace-with-strong-password"
+node -e "const bcrypt = require('bcryptjs'); const pw = process.argv[1]; if (!pw) process.exit(1); console.log(bcrypt.hashSync(pw, 12).replace(/\$/g, '\\\\$'));" "replace-with-strong-password"
 ```
 
 > **Note:** Wrap passwords in single quotes in zsh/bash if they contain special characters like `$` or `!`, or pass them interactively via stdin so they are not saved in shell history:
 >
 > ```bash
-> node -e "const fs = require('fs'); const bcrypt = require('bcryptjs'); process.stdout.write('Password: '); const pw = fs.readFileSync(0, 'utf8').trim(); console.log(bcrypt.hashSync(pw, 12));"
+> node -e "const fs = require('fs'); const bcrypt = require('bcryptjs'); process.stdout.write('Password: '); const pw = fs.readFileSync(0, 'utf8').trim(); console.log(bcrypt.hashSync(pw, 12).replace(/\$/g, '\\\\$'));"
 > ```
 
 ---

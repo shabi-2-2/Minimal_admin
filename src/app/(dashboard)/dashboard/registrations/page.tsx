@@ -1,5 +1,4 @@
 import { RegistrationsView } from "@/components/dashboard/registrations-view";
-import { MOCK_REGISTRATIONS } from "@/lib/mock-data";
 
 export default function RegistrationsPage() {
   return (
@@ -9,12 +8,13 @@ export default function RegistrationsPage() {
           Student Registrations
         </h2>
         <p className="text-sm text-muted-foreground">
-          Read-only view of ECLIPSE — Freshers&apos; Night registration entries
-          and QR email delivery statuses.
+          Read-only view of verified registrations from the{" "}
+          <code className="font-mono text-xs">Final List</code> tab in Google
+          Sheets.
         </p>
       </div>
 
-      <RegistrationsView records={MOCK_REGISTRATIONS} />
+      <RegistrationsView />
     </div>
   );
 }

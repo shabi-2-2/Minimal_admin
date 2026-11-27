@@ -1,5 +1,4 @@
 import { CheckInsView } from "@/components/dashboard/check-ins-view";
-import { MOCK_CHECK_INS } from "@/lib/mock-data";
 
 export default function CheckInsPage() {
   return (
@@ -9,12 +8,12 @@ export default function CheckInsPage() {
           Event Check-ins
         </h2>
         <p className="text-sm text-muted-foreground">
-          Review mock gate check-in timestamps and entry verification statuses
-          for ECLIPSE — Freshers&apos; Night.
+          Live gate check-in timestamps and statuses from{" "}
+          <code className="font-mono text-xs">Event_Checkins</code>.
         </p>
       </div>
 
-      <CheckInsView records={MOCK_CHECK_INS} />
+      <CheckInsView />
     </div>
   );
 }

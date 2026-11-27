@@ -1,13 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Search, Users, X } from "lucide-react";
+import { RefreshCw, Search, Users, X } from "lucide-react";
 import { DataTable, type DataTableColumn } from "@/components/dashboard/data-table";
 import { EmptyState } from "@/components/dashboard/empty-state";
+import { SheetsErrorCard } from "@/components/dashboard/sheets-error-card";
+import { useSheetsEndpoint } from "@/components/dashboard/use-sheets-endpoint";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { QrEmailStatus, RegistrationRecord } from "@/lib/mock-data";
+import type {
+  QrEmailStatus,
+  RegistrationRecord,
+  RegistrationsResponseData,
+} from "@/lib/google-sheets/types";
 
 const QR_STATUS_CONFIG: Record<
   QrEmailStatus,
@@ -16,6 +22,10 @@ const QR_STATUS_CONFIG: Record<
   sent: {
     label: "Sent",
     className: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  },
+  sending: {
+    label: "Sending",
+    className: "border-sky-200 bg-sky-50 text-sky-800",
   },
   pending: {
     label: "Pending",
@@ -27,12 +37,21 @@ const QR_STATUS_CONFIG: Record<
   },
 };
 
-interface RegistrationsViewProps {
-  records: readonly RegistrationRecord[];
+function RegistrationsSkeleton() {
+  return (
+    <div className="space-y-5" aria-busy="true" aria-label="Loading registrations">
+      <div className="h-16 animate-pulse rounded-xl border border-border bg-card" />
+      <div className="h-64 animate-pulse rounded-xl border border-border bg-card" />
+    </div>
+  );
 }
 
-export function RegistrationsView({ records }: RegistrationsViewProps) {
+export function RegistrationsView() {
   const [query, setQuery] = useState("");
+  const { data, error, isLoading, isRefreshing, reload } =
+    useSheetsEndpoint<RegistrationsResponseData>("/api/registrations");
+
+  const records = useMemo(() => data?.records ?? [], [data]);
 
   const filteredRecords = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -46,6 +65,23 @@ export function RegistrationsView({ records }: RegistrationsViewProps) {
         record.urn.toLowerCase().includes(normalized)
     );
   }, [query, records]);
+
+  if (isLoading && !data) {
+    return <RegistrationsSkeleton />;
+  }
+
+  if (error || !data) {
+    return (
+      <SheetsErrorCard
+        title="Unable to load Final List registrations"
+        message={
+          error ?? "Could not fetch student registrations from Google Sheets."
+        }
+        onRetry={reload}
+        isRetrying={isRefreshing}
+      />
+    );
+  }
 
   const columns: readonly DataTableColumn<RegistrationRecord>[] = [
     {
@@ -131,8 +167,21 @@ export function RegistrationsView({ records }: RegistrationsViewProps) {
               Showing {filteredRecords.length} of {records.length}
             </span>
           ) : (
-            <span>Mock Phase 2 dataset</span>
+            <span>Source: {data.sheet.sheetName}</span>
           )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={reload}
+            disabled={isRefreshing}
+            className="gap-1.5"
+          >
+            <RefreshCw
+              className={isRefreshing ? "size-3.5 animate-spin" : "size-3.5"}
+            />
+            Refresh
+          </Button>
         </div>
       </div>
 
@@ -143,8 +192,20 @@ export function RegistrationsView({ records }: RegistrationsViewProps) {
         emptyState={
           <EmptyState
             icon={Users}
-            title="No matching registrations"
-            description="No mock student records match that name or URN. Try another query or clear the search filter."
+            title={
+              hasQuery
+                ? "No matching registrations"
+                : data.sheet.exists
+                  ? "No registrations in Final List"
+                  : "Final List tab not found"
+            }
+            description={
+              hasQuery
+                ? "No student records match that name or URN. Try another query or clear the search filter."
+                : data.sheet.exists
+                  ? "The Final List sheet currently has no eligible registration rows."
+                  : "Ensure the Final List sheet exists in your Google Spreadsheet."
+            }
             action={
               hasQuery ? (
                 <Button
