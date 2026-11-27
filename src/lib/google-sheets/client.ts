@@ -5,6 +5,7 @@ import {
 } from "@/lib/google-sheets/types";
 
 const REQUEST_TIMEOUT_MS = 15_000;
+const DIAGNOSTIC_BODY_LIMIT = 300;
 
 export class GoogleSheetsConfigError extends Error {
   constructor(message: string) {
@@ -21,14 +22,74 @@ export type GoogleSheetsErrorCode =
   | "INVALID_PAYLOAD"
   | "UPSTREAM_REJECTED";
 
+export interface UpstreamDiagnostics {
+  status: number;
+  contentType: string;
+  finalUrl: string;
+  bodyPreview?: string;
+}
+
 export class GoogleSheetsUpstreamError extends Error {
   readonly code: GoogleSheetsErrorCode;
+  readonly diagnostics?: UpstreamDiagnostics;
 
-  constructor(code: GoogleSheetsErrorCode, message: string) {
+  constructor(
+    code: GoogleSheetsErrorCode,
+    message: string,
+    diagnostics?: UpstreamDiagnostics
+  ) {
     super(message);
     this.name = "GoogleSheetsUpstreamError";
     this.code = code;
+    this.diagnostics = diagnostics;
   }
+}
+
+function isDevelopmentMode(): boolean {
+  return process.env.NODE_ENV === "development";
+}
+
+function sanitizeDiagnosticUrl(rawUrl: string): string {
+  if (!rawUrl) {
+    return "(unavailable)";
+  }
+
+  try {
+    const parsed = new URL(rawUrl);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return "(invalid-url)";
+  }
+}
+
+function buildBodyPreview(responseText: string): string | undefined {
+  if (!isDevelopmentMode()) {
+    return undefined;
+  }
+
+  const trimmed = responseText.trim();
+  if (!trimmed) {
+    return "(empty response body)";
+  }
+
+  return trimmed.slice(0, DIAGNOSTIC_BODY_LIMIT);
+}
+
+function buildDiagnostics(
+  response: Response,
+  bodyPreview?: string
+): UpstreamDiagnostics {
+  const diagnostics: UpstreamDiagnostics = {
+    status: response.status,
+    contentType: response.headers.get("content-type") ?? "(missing)",
+    finalUrl: sanitizeDiagnosticUrl(response.url),
+  };
+
+  if (bodyPreview !== undefined) {
+    diagnostics.bodyPreview = bodyPreview;
+  }
+
+  return diagnostics;
 }
 
 function getAppsScriptConfig(): { url: string; secret: string } {
@@ -113,20 +174,24 @@ export async function fetchDashboardSheetData(): Promise<AppsScriptDashboardSucc
     );
   }
 
+  const responseText = await response.text();
+
   if (!response.ok) {
     throw new GoogleSheetsUpstreamError(
       "UPSTREAM_HTTP_ERROR",
-      `Google Apps Script returned HTTP ${response.status}.`
+      `Google Apps Script returned HTTP ${response.status}.`,
+      buildDiagnostics(response, buildBodyPreview(responseText))
     );
   }
 
   let rawJson: unknown;
   try {
-    rawJson = await response.json();
+    rawJson = JSON.parse(responseText);
   } catch {
     throw new GoogleSheetsUpstreamError(
       "MALFORMED_RESPONSE",
-      "Google Apps Script returned malformed JSON."
+      "Google Apps Script returned malformed JSON.",
+      buildDiagnostics(response, buildBodyPreview(responseText))
     );
   }
 
@@ -134,7 +199,8 @@ export async function fetchDashboardSheetData(): Promise<AppsScriptDashboardSucc
   if (!parsed.success) {
     throw new GoogleSheetsUpstreamError(
       "INVALID_PAYLOAD",
-      "Google Apps Script response did not match the expected schema."
+      "Google Apps Script response did not match the expected schema.",
+      buildDiagnostics(response)
     );
   }
 
@@ -143,13 +209,15 @@ export async function fetchDashboardSheetData(): Promise<AppsScriptDashboardSucc
     if (upstreamCode === "UNAUTHORIZED" || upstreamCode === "CONFIG_ERROR") {
       throw new GoogleSheetsUpstreamError(
         "UPSTREAM_REJECTED",
-        "Google Apps Script rejected dashboard authorization."
+        "Google Apps Script rejected dashboard authorization.",
+        buildDiagnostics(response)
       );
     }
 
     throw new GoogleSheetsUpstreamError(
       "UPSTREAM_REJECTED",
-      parsed.data.error.message || "Google Apps Script returned an error."
+      parsed.data.error.message || "Google Apps Script returned an error.",
+      buildDiagnostics(response)
     );
   }
 

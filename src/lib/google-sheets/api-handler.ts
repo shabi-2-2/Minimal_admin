@@ -56,9 +56,23 @@ export async function handleProtectedSheetsGet<T>(
     }
 
     if (error instanceof GoogleSheetsUpstreamError) {
-      console.error(`[${routeLabel}] Upstream error (${error.code}):`, error.message);
+      console.error(`[${routeLabel}] Upstream error (${error.code}):`, {
+        message: error.message,
+        ...(error.diagnostics ? { diagnostics: error.diagnostics } : {}),
+      });
+
       const status = error.code === "UPSTREAM_TIMEOUT" ? 504 : 502;
-      return jsonNoStore({ ok: false, error: error.message }, status);
+      const includeDevDiagnostics =
+        process.env.NODE_ENV === "development" && error.diagnostics;
+
+      return jsonNoStore(
+        {
+          ok: false,
+          error: error.message,
+          ...(includeDevDiagnostics ? { diagnostics: error.diagnostics } : {}),
+        },
+        status
+      );
     }
 
     console.error(`[${routeLabel}] Unexpected error while loading sheets data.`);
