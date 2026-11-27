@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { LayoutDashboard, ShieldCheck } from "lucide-react";
 import type { ReactNode } from "react";
+import { LogoutButton } from "@/components/auth/logout-button";
 import { Badge } from "@/components/ui/badge";
 
 interface DashboardShellProps {
+  username: string;
   children: ReactNode;
 }
 
-export function DashboardShell({ children }: DashboardShellProps) {
+export function DashboardShell({ username, children }: DashboardShellProps) {
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       <header className="border-b border-border bg-card">
@@ -32,8 +34,9 @@ export function DashboardShell({ children }: DashboardShellProps) {
               className="gap-1.5 border-border bg-background px-2.5 py-1 text-xs font-normal text-muted-foreground"
             >
               <ShieldCheck className="size-3.5 text-accent" />
-              Phase 1 Shell
+              {username}
             </Badge>
+            <LogoutButton />
           </div>
         </div>
       </header>

@@ -18,7 +18,7 @@ export default function DashboardPage() {
           Operations Dashboard
         </h1>
         <p className="text-sm text-muted-foreground">
-          ECLIPSE — Freshers&apos; Night administrative workspace foundation.
+          ECLIPSE — Freshers&apos; Night authenticated administrative workspace.
         </p>
       </div>
 
@@ -26,16 +26,15 @@ export default function DashboardPage() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base font-medium">
             <Layers className="size-4 text-accent" />
-            Phase 1 Initialization Complete
+            Authentication Active
           </CardTitle>
           <CardDescription>
-            Core routing, light theme tokens, UI primitives, and server
-            architecture are configured. Event modules and authentication will be
-            added in subsequent phases.
+            Session protection is active. Dashboard operational modules will be
+            implemented in the next phases.
           </CardDescription>
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground">
-          Ready for Phase 2 authentication integration.
+          Signed in and verified via server-side session checks.
         </CardContent>
       </Card>
     </div>
