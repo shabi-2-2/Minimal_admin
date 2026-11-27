@@ -20,7 +20,7 @@ export const appsScriptSuccessSchema = z.object({
   data: z.object({
     finalList: rawSheetPayloadSchema,
     teacherAttendance: rawSheetPayloadSchema,
-    eventCheckins: rawSheetPayloadSchema,
+    eventCheckins: rawSheetPayloadSchema.optional(),
   }),
   meta: z.object({
     missingSheets: z.array(z.string()),
@@ -32,6 +32,16 @@ export const appsScriptErrorSchema = z.object({
   error: z.object({
     code: z.string(),
     message: z.string(),
+    details: z
+      .object({
+        name: z.string().optional(),
+        registeredName: z.string().optional(),
+        urn: z.string().optional(),
+        checkInStatus: z.string().optional(),
+        checkInTime: z.string().optional(),
+        checkInTimeFormatted: z.string().optional(),
+      })
+      .optional(),
   }),
 });
 
@@ -40,12 +50,33 @@ export const appsScriptResponseSchema = z.discriminatedUnion("success", [
   appsScriptErrorSchema,
 ]);
 
+export const appsScriptCheckInSuccessSchema = z.object({
+  success: z.literal(true),
+  action: z.literal("check_in"),
+  data: z.object({
+    status: z.literal("DONE"),
+    name: z.string(),
+    urn: z.string(),
+    checkInTime: z.string(),
+    checkInTimeFormatted: z.string().optional(),
+    timeZone: z.string().optional(),
+  }),
+});
+
+export const appsScriptCheckInResponseSchema = z.discriminatedUnion("success", [
+  appsScriptCheckInSuccessSchema,
+  appsScriptErrorSchema,
+]);
+
 export type RawSheetRow = z.infer<typeof rawSheetRowSchema>;
 export type RawSheetPayload = z.infer<typeof rawSheetPayloadSchema>;
 export type AppsScriptDashboardSuccess = z.infer<typeof appsScriptSuccessSchema>;
 export type AppsScriptDashboardResponse = z.infer<typeof appsScriptResponseSchema>;
+export type AppsScriptCheckInSuccess = z.infer<typeof appsScriptCheckInSuccessSchema>;
+export type AppsScriptCheckInResponse = z.infer<typeof appsScriptCheckInResponseSchema>;
 
 export type QrEmailStatus = "sent" | "sending" | "pending" | "failed";
+export type SheetCheckInStatus = "DONE" | "PENDING";
 
 export interface RegistrationRecord {
   id: string;
@@ -56,6 +87,8 @@ export interface RegistrationRecord {
   phoneNumber: string;
   qrEmailStatus: QrEmailStatus;
   qrEmailSentAt: string;
+  checkInStatus: SheetCheckInStatus;
+  checkInTime: string;
 }
 
 export interface TeacherAttendanceRecord {
@@ -101,11 +134,11 @@ export interface DashboardOverviewData {
     verifiedFirstYearRegistrations: number;
     teacherAttendance: number;
     eventCheckIns: number;
+    pendingCheckIns: number;
   };
   sheets: {
     finalList: SheetMetadata;
     teacherAttendance: SheetMetadata;
-    eventCheckins: SheetMetadata;
     missingSheets: string[];
   };
   recentActivity: RecentActivityItem[];
@@ -128,4 +161,26 @@ export interface CheckInsResponseData {
   records: CheckInRecord[];
   sheet: SheetMetadata;
   generatedAt: string;
+}
+
+export type CheckInOutcomeCode =
+  | "ENTRY_APPROVED"
+  | "ALREADY_CHECKED_IN"
+  | "NOT_ELIGIBLE"
+  | "INVALID_QR_PAYLOAD"
+  | "REGISTRATION_NOT_FOUND"
+  | "NAME_MISMATCH"
+  | "UPSTREAM_ERROR";
+
+export interface CheckInApiResponse {
+  ok: boolean;
+  code: CheckInOutcomeCode;
+  message: string;
+  data?: {
+    name: string;
+    registeredName?: string;
+    urn: string;
+    checkInStatus?: SheetCheckInStatus;
+    checkInTime?: string;
+  };
 }

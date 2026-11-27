@@ -16,21 +16,30 @@ function getRouteMeta(pathname: string): RouteMeta {
     return {
       title: "Registrations",
       breadcrumb: "Registrations",
-      description: "Review student submissions and QR email delivery status.",
+      description:
+        "Review Final List submissions, QR email status, and check-in state.",
+    };
+  }
+  if (pathname.startsWith("/dashboard/scanner")) {
+    return {
+      title: "QR Scanner",
+      breadcrumb: "QR Scanner",
+      description:
+        "Scan student QR passes and record entry check-ins in Final List.",
     };
   }
   if (pathname.startsWith("/dashboard/teacher-attendance")) {
     return {
       title: "Teacher Attendance",
       breadcrumb: "Teacher Attendance",
-      description: "Preview and validate CSV attendance files before import.",
+      description: "Inspect faculty attendance records from Google Sheets.",
     };
   }
   if (pathname.startsWith("/dashboard/check-ins")) {
     return {
       title: "Event Check-ins",
       breadcrumb: "Event Check-ins",
-      description: "Monitor gate arrival timestamps and check-in statuses.",
+      description: "Monitor gate check-in timestamps and Final List statuses.",
     };
   }
   return {

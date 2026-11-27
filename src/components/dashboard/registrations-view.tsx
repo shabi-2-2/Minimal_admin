@@ -13,6 +13,7 @@ import type {
   QrEmailStatus,
   RegistrationRecord,
   RegistrationsResponseData,
+  SheetCheckInStatus,
 } from "@/lib/google-sheets/types";
 
 const QR_STATUS_CONFIG: Record<
@@ -34,6 +35,20 @@ const QR_STATUS_CONFIG: Record<
   failed: {
     label: "Failed",
     className: "border-red-200 bg-red-50 text-red-800",
+  },
+};
+
+const CHECK_IN_BADGE_CONFIG: Record<
+  SheetCheckInStatus,
+  { label: string; className: string }
+> = {
+  DONE: {
+    label: "DONE",
+    className: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  },
+  PENDING: {
+    label: "PENDING",
+    className: "border-border bg-background text-muted-foreground",
   },
 };
 
@@ -125,6 +140,27 @@ export function RegistrationsView() {
           </Badge>
         );
       },
+    },
+    {
+      key: "checkInStatus",
+      header: "Check-in Status",
+      cell: (row) => {
+        const badge = CHECK_IN_BADGE_CONFIG[row.checkInStatus];
+        return (
+          <Badge variant="outline" className={badge.className}>
+            {badge.label}
+          </Badge>
+        );
+      },
+    },
+    {
+      key: "checkInTime",
+      header: "Check-in Time",
+      cell: (row) => (
+        <span className="font-mono text-xs text-muted-foreground">
+          {row.checkInTime || "—"}
+        </span>
+      ),
     },
   ];
 

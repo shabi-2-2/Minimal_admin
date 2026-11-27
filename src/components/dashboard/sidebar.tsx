@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FileSpreadsheet,
   LayoutDashboard,
+  QrCode,
   ShieldCheck,
   Upload,
   Users,
@@ -37,6 +38,11 @@ const NAV_ITEMS: readonly NavItem[] = [
     icon: Users,
   },
   {
+    href: "/dashboard/scanner",
+    label: "QR Scanner",
+    icon: QrCode,
+  },
+  {
     href: "/dashboard/teacher-attendance",
     label: "Teacher Attendance",
     icon: Upload,
@@ -63,7 +69,6 @@ function SidebarContent({
 
   return (
     <div className="flex h-full flex-col bg-card text-foreground">
-      {/* Brand header */}
       <div className="flex h-16 shrink-0 items-center justify-between border-b border-border px-5">
         <Link
           href="/dashboard"
@@ -95,7 +100,6 @@ function SidebarContent({
         ) : null}
       </div>
 
-      {/* Main navigation and Google Sheets shortcuts */}
       <div className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
         <nav aria-label="Dashboard navigation" className="space-y-1">
           <p className="px-2.5 pb-1.5 text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
@@ -148,7 +152,7 @@ function SidebarContent({
               href={sheet.href}
               target="_blank"
               rel="noopener noreferrer"
-              title={`${sheet.label} — ${sheet.description} (Placeholder URL for Phase 3)`}
+              title={`${sheet.label} — ${sheet.description}`}
               className="group flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-background/70 hover:text-foreground"
             >
               <span className="flex min-w-0 items-center gap-2.5">
@@ -161,7 +165,6 @@ function SidebarContent({
         </div>
       </div>
 
-      {/* Authenticated administrator footer */}
       <div className="shrink-0 space-y-3 border-t border-border bg-background/40 p-4">
         <div className="flex items-center gap-2.5">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-card text-accent">
@@ -197,14 +200,12 @@ export function Sidebar({
 }: SidebarProps) {
   return (
     <>
-      {/* Desktop persistent sidebar */}
       <aside className="hidden w-64 shrink-0 border-r border-border bg-card lg:block xl:w-72">
         <div className="sticky top-0 h-screen">
           <SidebarContent username={username} />
         </div>
       </aside>
 
-      {/* Mobile collapsible drawer */}
       {mobileOpen ? (
         <div
           className="fixed inset-0 z-50 flex lg:hidden"

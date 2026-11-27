@@ -3,13 +3,13 @@ import type {
   AppsScriptDashboardSuccess,
   CheckInRecord,
   CheckInsResponseData,
-  CheckInStatus,
   DashboardOverviewData,
   QrEmailStatus,
   RawSheetPayload,
   RecentActivityItem,
   RegistrationRecord,
   RegistrationsResponseData,
+  SheetCheckInStatus,
   SheetMetadata,
   TeacherAttendanceRecord,
   TeacherAttendanceResponseData,
@@ -58,29 +58,9 @@ function normalizeQrEmailStatus(rawStatus: string): QrEmailStatus {
   return "pending";
 }
 
-function normalizeCheckInStatus(rawStatus: string, hasCheckInTime: boolean): CheckInStatus {
-  const normalized = rawStatus.trim().toLowerCase();
-  if (
-    normalized === "checked_in" ||
-    normalized === "checked in" ||
-    normalized === "verified" ||
-    normalized === "present" ||
-    normalized === "entered"
-  ) {
-    return "checked_in";
-  }
-  if (
-    normalized === "flagged" ||
-    normalized === "invalid" ||
-    normalized === "duplicate" ||
-    normalized === "rejected"
-  ) {
-    return "flagged";
-  }
-  if (normalized === "pending" || normalized === "") {
-    return hasCheckInTime ? "checked_in" : "pending";
-  }
-  return "pending";
+function normalizeSheetCheckInStatus(rawStatus: string): SheetCheckInStatus {
+  const normalized = rawStatus.trim().toUpperCase();
+  return normalized === "DONE" ? "DONE" : "PENDING";
 }
 
 function toSheetMetadata(sheet: RawSheetPayload): SheetMetadata {
@@ -92,7 +72,7 @@ function toSheetMetadata(sheet: RawSheetPayload): SheetMetadata {
   };
 }
 
-function formatDisplayTimestamp(isoOrRaw: string): string {
+export function formatDisplayTimestamp(isoOrRaw: string): string {
   const trimmed = isoOrRaw.trim();
   if (!trimmed) {
     return "";
@@ -130,6 +110,16 @@ export function transformFinalListRecords(
   ]);
   const statusIndex = getHeaderIndex(headers, ["QR_Email_Status"]);
   const sentAtIndex = getHeaderIndex(headers, ["QR_Email_Sent_At"]);
+  const checkInStatusIndex = getHeaderIndex(headers, [
+    "Check-in Status",
+    "Checkin_Status",
+    "Check_In_Status",
+  ]);
+  const checkInTimeIndex = getHeaderIndex(headers, [
+    "Check-in Time",
+    "Checkin_Time",
+    "Check_In_Time",
+  ]);
 
   const records: RegistrationRecord[] = [];
 
@@ -142,8 +132,13 @@ export function transformFinalListRecords(
       readCell(row.cells, statusIndex)
     );
     const qrEmailSentAt = readCell(row.cells, sentAtIndex);
+    const checkInStatus = normalizeSheetCheckInStatus(
+      readCell(row.cells, checkInStatusIndex)
+    );
+    const rawCheckInTime = readCell(row.cells, checkInTimeIndex);
+    const checkInTime =
+      checkInStatus === "DONE" ? formatDisplayTimestamp(rawCheckInTime) : "";
 
-    // Skip rows that have neither name, urn, nor email
     if (!name && !urn && !email) {
       continue;
     }
@@ -157,6 +152,8 @@ export function transformFinalListRecords(
       phoneNumber: phoneNumber || "—",
       qrEmailStatus,
       qrEmailSentAt,
+      checkInStatus,
+      checkInTime,
     });
   }
 
@@ -227,59 +224,6 @@ export function transformTeacherAttendanceRecords(
   return records;
 }
 
-export function transformCheckInRecords(
-  sheet: RawSheetPayload
-): CheckInRecord[] {
-  if (!sheet.exists || sheet.headers.length === 0 || sheet.rows.length === 0) {
-    return [];
-  }
-
-  const headers = sheet.headers;
-  const nameIndex = getHeaderIndex(headers, [
-    "Student Name",
-    "Name",
-    "Full Name",
-  ]);
-  const urnIndex = getHeaderIndex(headers, ["URN"]);
-  const timeIndex = getHeaderIndex(headers, [
-    "Check-in Time",
-    "Checkin_Time",
-    "Checked_In_At",
-    "Check_In_Time",
-    "Timestamp",
-    "Time",
-  ]);
-  const statusIndex = getHeaderIndex(headers, [
-    "Status",
-    "Checkin_Status",
-    "Check_In_Status",
-  ]);
-
-  const records: CheckInRecord[] = [];
-
-  for (const row of sheet.rows) {
-    const studentName = readCell(row.cells, nameIndex);
-    const urn = normalizeUrn(readCell(row.cells, urnIndex));
-    const rawTime = readCell(row.cells, timeIndex);
-    const rawStatus = readCell(row.cells, statusIndex);
-
-    if (!studentName && !urn) {
-      continue;
-    }
-
-    records.push({
-      id: `checkin-row-${row.rowNumber}`,
-      rowNumber: row.rowNumber,
-      studentName: studentName || "Unnamed Student",
-      urn: urn || "—",
-      checkInTime: formatDisplayTimestamp(rawTime) || "—",
-      status: normalizeCheckInStatus(rawStatus, rawTime.length > 0),
-    });
-  }
-
-  return records;
-}
-
 export function buildRegistrationsResponse(
   payload: AppsScriptDashboardSuccess
 ): RegistrationsResponseData {
@@ -300,12 +244,25 @@ export function buildTeacherAttendanceResponse(
   };
 }
 
+/**
+ * Derives event check-in records directly from Final List (single source of truth).
+ */
 export function buildCheckInsResponse(
   payload: AppsScriptDashboardSuccess
 ): CheckInsResponseData {
+  const registrations = transformFinalListRecords(payload.data.finalList);
+  const records: CheckInRecord[] = registrations.map((reg) => ({
+    id: `checkin-${reg.id}`,
+    rowNumber: reg.rowNumber,
+    studentName: reg.name,
+    urn: reg.urn,
+    checkInTime: reg.checkInTime || "—",
+    status: reg.checkInStatus === "DONE" ? "checked_in" : "pending",
+  }));
+
   return {
-    records: transformCheckInRecords(payload.data.eventCheckins),
-    sheet: toSheetMetadata(payload.data.eventCheckins),
+    records,
+    sheet: toSheetMetadata(payload.data.finalList),
     generatedAt: payload.generatedAt,
   };
 }
@@ -317,21 +274,36 @@ export function buildDashboardOverviewResponse(
   const teacherRecords = transformTeacherAttendanceRecords(
     payload.data.teacherAttendance
   );
-  const checkInRecords = transformCheckInRecords(payload.data.eventCheckins);
 
   const verifiedFirstYearRegistrations = registrations.filter(
     (record) => record.urn !== "—" && record.urn.length > 0
   ).length;
 
-  const checkedInCount = checkInRecords.filter(
-    (record) => record.status === "checked_in"
+  const eventCheckIns = registrations.filter(
+    (record) => record.checkInStatus === "DONE"
   ).length;
+  const pendingCheckIns = registrations.length - eventCheckIns;
 
   const recentActivity: RecentActivityItem[] = [];
 
+  const recentCheckedIn = registrations
+    .filter((record) => record.checkInStatus === "DONE")
+    .slice(-3)
+    .reverse();
+
+  for (const reg of recentCheckedIn) {
+    recentActivity.push({
+      id: `chk-${reg.id}`,
+      title: `${reg.name} checked in`,
+      detail: `URN ${reg.urn} · Final List`,
+      timestamp: reg.checkInTime || "DONE",
+      category: "check-in",
+    });
+  }
+
   const sentRegistrations = registrations
     .filter((record) => record.qrEmailStatus === "sent")
-    .slice(-3)
+    .slice(-2)
     .reverse();
 
   for (const reg of sentRegistrations) {
@@ -344,32 +316,17 @@ export function buildDashboardOverviewResponse(
     });
   }
 
-  const recentCheckIns = checkInRecords
-    .filter((record) => record.status === "checked_in")
-    .slice(-2)
-    .reverse();
-
-  for (const checkIn of recentCheckIns) {
-    recentActivity.push({
-      id: `chk-${checkIn.id}`,
-      title: `${checkIn.studentName} checked in`,
-      detail: `URN ${checkIn.urn} · Event_Checkins`,
-      timestamp: checkIn.checkInTime,
-      category: "check-in",
-    });
-  }
-
   return {
     stats: {
       totalRegistrations: registrations.length,
       verifiedFirstYearRegistrations,
       teacherAttendance: teacherRecords.length,
-      eventCheckIns: checkedInCount,
+      eventCheckIns,
+      pendingCheckIns,
     },
     sheets: {
       finalList: toSheetMetadata(payload.data.finalList),
       teacherAttendance: toSheetMetadata(payload.data.teacherAttendance),
-      eventCheckins: toSheetMetadata(payload.data.eventCheckins),
       missingSheets: payload.meta.missingSheets,
     },
     recentActivity: recentActivity.slice(0, 5),

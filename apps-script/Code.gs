@@ -5,8 +5,7 @@ const CONFIG = {
     RESPONSES: "Form Responses 1",
     ELIGIBLE: "First_Year_URNs",
     FINAL: "Final List",
-    TEACHER_ATTENDANCE: "Teacher_Attendance",
-    CHECKINS: "Event_Checkins"
+    TEACHER_ATTENDANCE: "Teacher_Attendance"
   },
 
   BANNER_FILE_ID: "1c0wrwHkOlgIBPw2_KiRCGuIGAnDx5oB9",
@@ -20,6 +19,8 @@ const CONFIG = {
 
 const DASHBOARD_SECRET_PROPERTY = "DASHBOARD_SHARED_SECRET";
 const SPREADSHEET_ID_PROPERTY = "SPREADSHEET_ID";
+const CHECKIN_STATUS_HEADER = "Check-in Status";
+const CHECKIN_TIME_HEADER = "Check-in Time";
 
 
 // --------------------------------------------------
@@ -45,6 +46,13 @@ function normalizeURN(value) {
     .trim()
     .toUpperCase()
     .replace(/\s+/g, "");
+}
+
+function normalizePersonName_(value) {
+  return String(value || "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
 }
 
 function escapeHtml(value) {
@@ -156,6 +164,14 @@ function generateFinalList() {
     oldHeaders,
     ["QR_Email_Sent_At"]
   );
+  const oldCheckInStatusIndex = getHeaderIndex(
+    oldHeaders,
+    [CHECKIN_STATUS_HEADER, "Checkin_Status", "Check_In_Status"]
+  );
+  const oldCheckInTimeIndex = getHeaderIndex(
+    oldHeaders,
+    [CHECKIN_TIME_HEADER, "Checkin_Time", "Check_In_Time"]
+  );
 
   const previousStatus = new Map();
 
@@ -164,13 +180,24 @@ function generateFinalList() {
       const urn = normalizeURN(oldData[i][oldUrnIndex]);
 
       if (urn) {
+        const rawCheckInStatus = oldCheckInStatusIndex !== -1
+          ? String(oldData[i][oldCheckInStatusIndex] || "").trim().toUpperCase()
+          : "";
+        const preservedCheckInStatus = rawCheckInStatus === "DONE" ? "DONE" : "PENDING";
+        const preservedCheckInTime =
+          preservedCheckInStatus === "DONE" && oldCheckInTimeIndex !== -1
+            ? oldData[i][oldCheckInTimeIndex]
+            : "";
+
         previousStatus.set(urn, {
           status: oldStatusIndex !== -1
             ? oldData[i][oldStatusIndex]
             : "",
           sentAt: oldSentAtIndex !== -1
             ? oldData[i][oldSentAtIndex]
-            : ""
+            : "",
+          checkInStatus: preservedCheckInStatus,
+          checkInTime: preservedCheckInTime
         });
       }
     }
@@ -179,7 +206,9 @@ function generateFinalList() {
   const outputHeaders = [
     ...responseHeaders,
     "QR_Email_Status",
-    "QR_Email_Sent_At"
+    "QR_Email_Sent_At",
+    CHECKIN_STATUS_HEADER,
+    CHECKIN_TIME_HEADER
   ];
 
   const output = [];
@@ -197,13 +226,17 @@ function generateFinalList() {
 
     const previous = previousStatus.get(urn) || {
       status: "",
-      sentAt: ""
+      sentAt: "",
+      checkInStatus: "PENDING",
+      checkInTime: ""
     };
 
     output.push([
       ...row,
       previous.status,
-      previous.sentAt
+      previous.sentAt,
+      previous.checkInStatus,
+      previous.checkInTime
     ]);
   }
 
@@ -742,7 +775,7 @@ function resetFailedStudent(urn) {
 
 
 // --------------------------------------------------
-// PHASE 3: READ-ONLY DASHBOARD WEB APP INTEGRATION
+// DASHBOARD & CHECK-IN WEB APP INTEGRATION
 // --------------------------------------------------
 
 function jsonResponse_(payload) {
@@ -774,6 +807,17 @@ function serializeCellValue_(value) {
     return isNaN(value.getTime()) ? "" : value.toISOString();
   }
   return String(value).trim();
+}
+
+function formatSpreadsheetTimestamp_(value, timeZone) {
+  if (!value) {
+    return "";
+  }
+  const dateObj = value instanceof Date ? value : new Date(String(value));
+  if (isNaN(dateObj.getTime())) {
+    return String(value).trim();
+  }
+  return Utilities.formatDate(dateObj, timeZone || "UTC", "yyyy-MM-dd HH:mm:ss z");
 }
 
 function readSheetPayload_(ss, sheetName) {
@@ -824,6 +868,67 @@ function readSheetPayload_(ss, sheetName) {
   };
 }
 
+function ensureFinalListCheckInColumns_(finalSheet) {
+  const lastRow = finalSheet.getLastRow();
+  let lastCol = finalSheet.getLastColumn();
+  if (lastRow < 1 || lastCol < 1) {
+    throw new Error("Final List header row is missing.");
+  }
+
+  const headerRow = finalSheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  let statusColIndex = getHeaderIndex(headerRow, [
+    CHECKIN_STATUS_HEADER,
+    "Checkin_Status",
+    "Check_In_Status"
+  ]);
+  let timeColIndex = getHeaderIndex(headerRow, [
+    CHECKIN_TIME_HEADER,
+    "Checkin_Time",
+    "Check_In_Time"
+  ]);
+
+  if (statusColIndex === -1) {
+    lastCol += 1;
+    statusColIndex = lastCol - 1;
+    finalSheet.getRange(1, lastCol).setValue(CHECKIN_STATUS_HEADER);
+
+    if (lastRow > 1) {
+      const defaults = [];
+      for (let r = 2; r <= lastRow; r++) {
+        defaults.push(["PENDING"]);
+      }
+      finalSheet.getRange(2, lastCol, lastRow - 1, 1).setValues(defaults);
+    }
+  } else if (lastRow > 1) {
+    // Fill only blank status cells with PENDING; never overwrite DONE or other non-empty cells.
+    const statusRange = finalSheet.getRange(2, statusColIndex + 1, lastRow - 1, 1);
+    const statusValues = statusRange.getValues();
+    let changed = false;
+
+    for (let i = 0; i < statusValues.length; i++) {
+      if (String(statusValues[i][0] || "").trim() === "") {
+        statusValues[i][0] = "PENDING";
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      statusRange.setValues(statusValues);
+    }
+  }
+
+  if (timeColIndex === -1) {
+    lastCol += 1;
+    timeColIndex = lastCol - 1;
+    finalSheet.getRange(1, lastCol).setValue(CHECKIN_TIME_HEADER);
+  }
+
+  return {
+    statusCol: statusColIndex + 1,
+    timeCol: timeColIndex + 1
+  };
+}
+
 function handleDashboardRead_() {
   const ss = getSpreadsheet_();
   if (!ss) {
@@ -838,9 +943,8 @@ function handleDashboardRead_() {
 
   const finalList = readSheetPayload_(ss, CONFIG.SHEETS.FINAL);
   const teacherAttendance = readSheetPayload_(ss, CONFIG.SHEETS.TEACHER_ATTENDANCE);
-  const eventCheckins = readSheetPayload_(ss, CONFIG.SHEETS.CHECKINS);
 
-  const missingSheets = [finalList, teacherAttendance, eventCheckins]
+  const missingSheets = [finalList, teacherAttendance]
     .filter(sheet => !sheet.exists)
     .map(sheet => sheet.sheetName);
 
@@ -850,13 +954,186 @@ function handleDashboardRead_() {
     generatedAt: new Date().toISOString(),
     data: {
       finalList: finalList,
-      teacherAttendance: teacherAttendance,
-      eventCheckins: eventCheckins
+      teacherAttendance: teacherAttendance
     },
     meta: {
       missingSheets: missingSheets
     }
   };
+}
+
+function handleCheckIn_(payload) {
+  const scannedName = typeof payload.name === "string" ? payload.name.trim() : "";
+  const normalizedUrn = normalizeURN(typeof payload.urn === "string" ? payload.urn : "");
+
+  if (!scannedName || !normalizedUrn) {
+    return {
+      success: false,
+      error: {
+        code: "INVALID_QR_PAYLOAD",
+        message: "QR payload must include both a non-empty name and URN."
+      }
+    };
+  }
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) {
+    return {
+      success: false,
+      error: {
+        code: "LOCK_TIMEOUT",
+        message: "Check-in queue is busy. Please retry."
+      }
+    };
+  }
+
+  try {
+    const ss = getSpreadsheet_();
+    if (!ss) {
+      return {
+        success: false,
+        error: {
+          code: "SPREADSHEET_NOT_FOUND",
+          message: "Configured Google Spreadsheet could not be opened."
+        }
+      };
+    }
+
+    // Eligibility authority is strictly First_Year_URNs.
+    const eligibleURNs = getUrnSet_();
+    if (!eligibleURNs.has(normalizedUrn)) {
+      return {
+        success: false,
+        error: {
+          code: "NOT_ELIGIBLE",
+          message: "URN is not present in First_Year_URNs.",
+          details: {
+            name: scannedName,
+            urn: normalizedUrn
+          }
+        }
+      };
+    }
+
+    const finalSheet = ss.getSheetByName(CONFIG.SHEETS.FINAL);
+    if (!finalSheet || finalSheet.getLastRow() < 2) {
+      return {
+        success: false,
+        error: {
+          code: "REGISTRATION_NOT_FOUND",
+          message: "No matching registration found in Final List.",
+          details: {
+            name: scannedName,
+            urn: normalizedUrn
+          }
+        }
+      };
+    }
+
+    const cols = ensureFinalListCheckInColumns_(finalSheet);
+    const data = finalSheet.getDataRange().getValues();
+    const headers = data[0];
+
+    const urnIndex = getHeaderIndex(headers, ["URN"]);
+    const nameIndex = getHeaderIndex(headers, ["Name", "Full Name"]);
+
+    if (urnIndex === -1) {
+      throw new Error("URN column is missing from Final List.");
+    }
+
+    let matchedRowNumber = -1;
+    let matchedRow = null;
+
+    for (let i = 1; i < data.length; i++) {
+      if (normalizeURN(data[i][urnIndex]) === normalizedUrn) {
+        matchedRowNumber = i + 1;
+        matchedRow = data[i];
+        break;
+      }
+    }
+
+    if (matchedRowNumber === -1 || !matchedRow) {
+      return {
+        success: false,
+        error: {
+          code: "REGISTRATION_NOT_FOUND",
+          message: "Eligible URN has no registration in Final List.",
+          details: {
+            name: scannedName,
+            urn: normalizedUrn
+          }
+        }
+      };
+    }
+
+    const registeredName = nameIndex !== -1
+      ? String(matchedRow[nameIndex] || "").trim()
+      : "";
+
+    if (
+      registeredName &&
+      normalizePersonName_(registeredName) !== normalizePersonName_(scannedName)
+    ) {
+      return {
+        success: false,
+        error: {
+          code: "NAME_MISMATCH",
+          message: "Scanned QR name does not match the registered student name.",
+          details: {
+            name: scannedName,
+            registeredName: registeredName,
+            urn: normalizedUrn
+          }
+        }
+      };
+    }
+
+    const currentStatus = String(matchedRow[cols.statusCol - 1] || "")
+      .trim()
+      .toUpperCase();
+    const existingTimeVal = matchedRow[cols.timeCol - 1];
+    const timeZone = ss.getSpreadsheetTimeZone() || "UTC";
+
+    if (currentStatus === "DONE") {
+      return {
+        success: false,
+        error: {
+          code: "ALREADY_CHECKED_IN",
+          message: "Entry was already recorded for this student.",
+          details: {
+            name: registeredName || scannedName,
+            urn: normalizedUrn,
+            checkInStatus: "DONE",
+            checkInTime: serializeCellValue_(existingTimeVal),
+            checkInTimeFormatted: formatSpreadsheetTimestamp_(existingTimeVal, timeZone)
+          }
+        }
+      };
+    }
+
+    const checkInDate = new Date();
+    const formattedTime = formatSpreadsheetTimestamp_(checkInDate, timeZone);
+
+    // Targeted write to only the two check-in columns on the matched row.
+    finalSheet.getRange(matchedRowNumber, cols.statusCol).setValue("DONE");
+    finalSheet.getRange(matchedRowNumber, cols.timeCol).setValue(checkInDate);
+    SpreadsheetApp.flush();
+
+    return {
+      success: true,
+      action: "check_in",
+      data: {
+        status: "DONE",
+        name: registeredName || scannedName,
+        urn: normalizedUrn,
+        checkInTime: checkInDate.toISOString(),
+        checkInTimeFormatted: formattedTime,
+        timeZone: timeZone
+      }
+    };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function doGet() {
@@ -930,6 +1207,10 @@ function doPost(e) {
 
     if (payload.action === "dashboard_read") {
       return jsonResponse_(handleDashboardRead_());
+    }
+
+    if (payload.action === "check_in") {
+      return jsonResponse_(handleCheckIn_(payload));
     }
 
     return jsonResponse_({

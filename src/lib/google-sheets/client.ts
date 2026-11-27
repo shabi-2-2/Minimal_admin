@@ -1,6 +1,8 @@
 import "server-only";
 import {
+  appsScriptCheckInResponseSchema,
   appsScriptResponseSchema,
+  type AppsScriptCheckInResponse,
   type AppsScriptDashboardSuccess,
 } from "@/lib/google-sheets/types";
 
@@ -134,11 +136,9 @@ function getAppsScriptConfig(): { url: string; secret: string } {
   };
 }
 
-/**
- * Sends a single authenticated POST request to the Google Apps Script Web App
- * to retrieve read-only spreadsheet data for Final List, Teacher_Attendance, and Event_Checkins.
- */
-export async function fetchDashboardSheetData(): Promise<AppsScriptDashboardSuccess> {
+async function postAppsScriptJson(
+  payload: Record<string, unknown>
+): Promise<{ response: Response; rawJson: unknown }> {
   const { url, secret } = getAppsScriptConfig();
 
   let response: Response;
@@ -150,7 +150,7 @@ export async function fetchDashboardSheetData(): Promise<AppsScriptDashboardSucc
         Accept: "application/json",
       },
       body: JSON.stringify({
-        action: "dashboard_read",
+        ...payload,
         secret,
       }),
       cache: "no-store",
@@ -195,6 +195,18 @@ export async function fetchDashboardSheetData(): Promise<AppsScriptDashboardSucc
     );
   }
 
+  return { response, rawJson };
+}
+
+/**
+ * Sends a single authenticated POST request to the Google Apps Script Web App
+ * to retrieve read-only spreadsheet data for Final List and Teacher_Attendance.
+ */
+export async function fetchDashboardSheetData(): Promise<AppsScriptDashboardSuccess> {
+  const { response, rawJson } = await postAppsScriptJson({
+    action: "dashboard_read",
+  });
+
   const parsed = appsScriptResponseSchema.safeParse(rawJson);
   if (!parsed.success) {
     throw new GoogleSheetsUpstreamError(
@@ -219,6 +231,48 @@ export async function fetchDashboardSheetData(): Promise<AppsScriptDashboardSucc
       parsed.data.error.message || "Google Apps Script returned an error.",
       buildDiagnostics(response)
     );
+  }
+
+  return parsed.data;
+}
+
+/**
+ * Submits a QR check-in validation & update request to Google Apps Script.
+ */
+export async function submitCheckInToAppsScript(input: {
+  name: string;
+  urn: string;
+}): Promise<AppsScriptCheckInResponse> {
+  const { response, rawJson } = await postAppsScriptJson({
+    action: "check_in",
+    name: input.name,
+    urn: input.urn,
+  });
+
+  const parsed = appsScriptCheckInResponseSchema.safeParse(rawJson);
+  if (!parsed.success) {
+    throw new GoogleSheetsUpstreamError(
+      "INVALID_PAYLOAD",
+      "Google Apps Script check-in response did not match the expected schema.",
+      buildDiagnostics(response)
+    );
+  }
+
+  if (!parsed.data.success) {
+    const code = parsed.data.error.code;
+    if (
+      code === "UNAUTHORIZED" ||
+      code === "CONFIG_ERROR" ||
+      code === "INTERNAL_ERROR" ||
+      code === "LOCK_TIMEOUT" ||
+      code === "SPREADSHEET_NOT_FOUND"
+    ) {
+      throw new GoogleSheetsUpstreamError(
+        "UPSTREAM_REJECTED",
+        "Unable to process check-in with Google Apps Script.",
+        buildDiagnostics(response)
+      );
+    }
   }
 
   return parsed.data;

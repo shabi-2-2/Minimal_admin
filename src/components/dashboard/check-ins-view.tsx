@@ -20,15 +20,15 @@ const CHECK_IN_STATUS_CONFIG: Record<
   { label: string; className: string }
 > = {
   checked_in: {
-    label: "Checked In",
+    label: "DONE",
     className: "border-emerald-200 bg-emerald-50 text-emerald-800",
   },
   pending: {
-    label: "Pending",
+    label: "PENDING",
     className: "border-border bg-background text-muted-foreground",
   },
   flagged: {
-    label: "Flagged",
+    label: "FLAGGED",
     className: "border-amber-200 bg-amber-50 text-amber-800",
   },
 };
@@ -74,7 +74,7 @@ export function CheckInsView() {
   if (error || !data) {
     return (
       <SheetsErrorCard
-        title="Unable to load Event_Checkins"
+        title="Unable to load Final List check-ins"
         message={
           error ?? "Could not fetch check-in records from Google Sheets."
         }
@@ -110,7 +110,7 @@ export function CheckInsView() {
     },
     {
       key: "status",
-      header: "Status",
+      header: "Check-in Status",
       cell: (row) => {
         const status = CHECK_IN_STATUS_CONFIG[row.status];
         return (
@@ -190,15 +190,15 @@ export function CheckInsView() {
               hasQuery
                 ? "No matching check-ins"
                 : data.sheet.exists
-                  ? "No check-in records yet"
-                  : "Event_Checkins tab not created yet"
+                  ? "No check-in records in Final List"
+                  : "Final List tab not found"
             }
             description={
               hasQuery
                 ? "No check-in records match that name or URN. Try another query or clear the filter."
                 : data.sheet.exists
-                  ? "The Event_Checkins sheet currently has no check-in rows."
-                  : "Create or populate the Event_Checkins tab in Google Sheets when gate check-ins begin."
+                  ? "Final List currently has no registration rows."
+                  : "Ensure the Final List sheet exists in your Google Spreadsheet."
             }
             action={
               hasQuery ? (

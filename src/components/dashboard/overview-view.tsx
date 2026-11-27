@@ -4,7 +4,7 @@ import {
   CheckCircle2,
   Clock,
   FileSpreadsheet,
-  GraduationCap,
+  Hourglass,
   RefreshCw,
   Upload,
   Users,
@@ -27,8 +27,8 @@ import type { DashboardOverviewData } from "@/lib/google-sheets/types";
 
 const EVENT_METADATA = [
   { label: "Event Name", value: "ECLIPSE — FRESHERS' NIGHT" },
-  { label: "Registration Source", value: "Google Forms" },
-  { label: "Active Roster Tab", value: "Final List (Google Sheets)" },
+  { label: "Eligibility Whitelist", value: "First_Year_URNs" },
+  { label: "Registration & Check-in", value: "Final List (Google Sheets)" },
   { label: "Attendance Import Format", value: "CSV (Phase 4)" },
 ] as const;
 
@@ -96,11 +96,18 @@ export function OverviewView() {
       icon: Users,
     },
     {
-      id: "verified-first-year",
-      label: "Verified First-Year",
-      value: data.stats.verifiedFirstYearRegistrations,
-      helperText: "Verified URNs in Final List",
-      icon: GraduationCap,
+      id: "event-check-ins",
+      label: "Successful Check-ins",
+      value: data.stats.eventCheckIns,
+      helperText: "Final List rows marked DONE",
+      icon: CheckCircle2,
+    },
+    {
+      id: "pending-check-ins",
+      label: "Pending Check-ins",
+      value: data.stats.pendingCheckIns,
+      helperText: "Remaining PENDING entries",
+      icon: Hourglass,
     },
     {
       id: "teacher-attendance",
@@ -111,21 +118,11 @@ export function OverviewView() {
         : "Teacher_Attendance tab not created yet",
       icon: Upload,
     },
-    {
-      id: "event-check-ins",
-      label: "Event Check-ins",
-      value: data.stats.eventCheckIns,
-      helperText: data.sheets.eventCheckins.exists
-        ? "Checked in via Event_Checkins"
-        : "Event_Checkins tab not created yet",
-      icon: CheckCircle2,
-    },
   ];
 
   const sheetStatuses = [
     data.sheets.finalList,
     data.sheets.teacherAttendance,
-    data.sheets.eventCheckins,
   ];
 
   return (
@@ -140,7 +137,7 @@ export function OverviewView() {
               Live Event Metrics
             </h2>
             <p className="text-xs text-muted-foreground">
-              Derived directly from your connected Google Spreadsheet tabs.
+              Calculated directly from actual Final List spreadsheet records.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -251,7 +248,7 @@ export function OverviewView() {
               Recent Activity
             </CardTitle>
             <CardDescription>
-              Latest QR dispatches and check-ins found in the spreadsheet.
+              Latest check-ins and QR dispatches recorded in Final List.
             </CardDescription>
           </CardHeader>
 
@@ -262,7 +259,7 @@ export function OverviewView() {
               <EmptyState
                 icon={Clock}
                 title="No recent activity yet"
-                description="Sent QR passes from Final List and gate arrivals from Event_Checkins will appear here."
+                description="Completed QR check-ins and sent QR passes from Final List will appear here."
               />
             ) : (
               <ul className="divide-y divide-border">
